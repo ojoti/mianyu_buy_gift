@@ -1,0 +1,247 @@
+<link rel="stylesheet" href="/plugins/addon/mianyu_buy_gift/template/admin/assets/common.css" />
+
+<div id="content" class="mbg-page mbg-activity" v-cloak>
+  <t-card :bordered="false">
+    <div class="mbg-head">
+      <div>
+        <div class="mbg-title">{{ lang.mbg_activity_title }}</div>
+        <div class="mbg-tip">{{ lang.mbg_activity_tip }}</div>
+      </div>
+      <div class="mbg-head-actions">
+        <t-button theme="default" variant="outline" @click="getList" :loading="loading">{{ lang.mbg_refresh }}</t-button>
+        <t-button theme="primary" @click="openCreate">{{ lang.mbg_add_activity }}</t-button>
+      </div>
+    </div>
+
+    <div class="mbg-toolbar">
+      <t-input v-model="params.keywords" :placeholder="lang.mbg_keywords_placeholder" style="width: 220px" clearable @enter="search"></t-input>
+      <t-select v-model="params.status" style="width: 140px">
+        <t-option value="" :label="lang.mbg_all"></t-option>
+        <t-option value="1" :label="lang.mbg_enabled"></t-option>
+        <t-option value="0" :label="lang.mbg_disabled"></t-option>
+      </t-select>
+      <t-button theme="primary" @click="search">{{ lang.mbg_search }}</t-button>
+      <t-button theme="default" variant="outline" @click="resetSearch">{{ lang.mbg_reset }}</t-button>
+    </div>
+
+    <t-table row-key="id" :data="list" :columns="columns" :loading="loading" hover>
+      <template #theme="slotProps">
+        <t-tag theme="primary" variant="light">{{ themeLabel(slotProps.row.theme_default) }}</t-tag>
+      </template>
+      <template #main="slotProps">
+        <div>{{ slotProps.row.main_product_name || (slotProps.row.main ? slotProps.row.main.product_name : '') }}</div>
+        <div class="mbg-muted" v-if="slotProps.row.main">
+          {{ slotProps.row.main.cycle_name || slotProps.row.main.billing_cycle || '-' }} / ￥{{ slotProps.row.main.price_snapshot }}
+        </div>
+      </template>
+      <template #gift="slotProps">
+        <div>
+          {{ slotProps.row.gift_product_name || (slotProps.row.gift ? slotProps.row.gift.product_name : '') }}
+          <t-tag theme="success" variant="light">×{{ slotProps.row.gift_copies }}{{ lang.mbg_copies_unit }}</t-tag>
+        </div>
+        <div class="mbg-muted" v-if="slotProps.row.gift">
+          {{ slotProps.row.gift.cycle_name || slotProps.row.gift.billing_cycle || '-' }} / ￥{{ slotProps.row.gift.price_snapshot }}
+        </div>
+      </template>
+      <template #qualification="slotProps">
+        <div class="mbg-tag-list">
+          <t-tag v-if="slotProps.row.config_error" theme="danger" variant="light">{{ lang.mbg_config_error }}</t-tag>
+          <t-tag v-if="slotProps.row.qualification_summary && slotProps.row.qualification_summary.require_certification" theme="warning" variant="light">{{ lang.mbg_qual_cert }}</t-tag>
+          <t-tag v-if="slotProps.row.qualification_summary && slotProps.row.qualification_summary.client_type === 'new'" theme="primary" variant="light">{{ lang.mbg_qual_client_new }}</t-tag>
+          <t-tag v-if="slotProps.row.qualification_summary && slotProps.row.qualification_summary.client_type === 'old'" theme="primary" variant="light">{{ lang.mbg_qual_client_old }}</t-tag>
+          <t-tag v-if="slotProps.row.qualification_summary && slotProps.row.qualification_summary.client_level_mode === 'include'" theme="primary" variant="light">{{ lang.mbg_qual_level_include }}{{ slotProps.row.qualification_summary.client_level_names && slotProps.row.qualification_summary.client_level_names.length ? '：' + slotProps.row.qualification_summary.client_level_names.join('、') : '' }}</t-tag>
+          <t-tag v-if="slotProps.row.qualification_summary && slotProps.row.qualification_summary.client_level_mode === 'exclude'" theme="primary" variant="light">{{ lang.mbg_qual_level_exclude }}{{ slotProps.row.qualification_summary.client_level_names && slotProps.row.qualification_summary.client_level_names.length ? '：' + slotProps.row.qualification_summary.client_level_names.join('、') : '' }}</t-tag>
+          <t-tag v-if="slotProps.row.qualification_summary && slotProps.row.qualification_summary.limit_per_client > 0" theme="warning" variant="light">{{ lang.mbg_qual_limit }} {{ slotProps.row.qualification_summary.limit_per_client }} {{ lang.mbg_qual_limit_times }}</t-tag>
+          <t-tag v-if="slotProps.row.qualification_summary && slotProps.row.qualification_summary.agreement_required" theme="primary" variant="light">{{ lang.mbg_qual_agreement }}</t-tag>
+          <t-tag v-if="isQualAll(slotProps.row.qualification_summary)" theme="default" variant="light">{{ lang.mbg_qual_all }}</t-tag>
+        </div>
+      </template>
+      <template #period="slotProps">
+        <div>{{ slotProps.row.start_time > 0 ? formatDateTime(slotProps.row.start_time, false) : lang.mbg_time_immediate }}</div>
+        <div class="mbg-muted">{{ slotProps.row.end_time > 0 ? formatDateTime(slotProps.row.end_time, false) : lang.mbg_time_forever }}</div>
+      </template>
+      <template #status="slotProps">
+        <t-switch v-model="slotProps.row.status" :custom-value="[1, 0]" :loading="slotProps.row._statusLoading" @change="onStatusChange(slotProps.row, $event)"></t-switch>
+      </template>
+      <template #op="slotProps">
+        <t-button theme="primary" variant="text" size="small" @click="openEdit(slotProps.row)">{{ lang.mbg_edit }}</t-button>
+        <t-button theme="primary" variant="text" size="small" @click="openCopy(slotProps.row)">{{ lang.mbg_copy }}</t-button>
+        <t-button theme="default" variant="text" size="small" @click="moveActivity(slotProps.row, -1)" :disabled="sorting">{{ lang.mbg_move_up }}</t-button>
+        <t-button theme="default" variant="text" size="small" @click="moveActivity(slotProps.row, 1)" :disabled="sorting">{{ lang.mbg_move_down }}</t-button>
+        <t-button theme="danger" variant="text" size="small" @click="openDelete(slotProps.row)">{{ lang.mbg_delete }}</t-button>
+      </template>
+    </t-table>
+
+    <div v-if="!loading && !list.length" class="mbg-empty">{{ lang.mbg_activity_empty }}</div>
+
+    <div v-if="count > 0" style="margin-top: 12px; display: flex; justify-content: flex-end; align-items: center; gap: 12px">
+      <span class="mbg-muted" style="margin-top: 0">{{ lang.mbg_total_prefix }} {{ count }} {{ lang.mbg_total_suffix }}</span>
+      <t-pagination :total="count" :current="params.page" :page-size="params.limit" :show-page-size="false" @change="onPageChange"></t-pagination>
+    </div>
+  </t-card>
+
+  <t-dialog
+    :visible.sync="formVisible"
+    :header="form.id ? lang.mbg_edit_activity : lang.mbg_add_activity"
+    :footer="false"
+    :on-close="closeForm"
+    width="860">
+    <t-form :data="form" :label-width="140">
+      <div class="mbg-section-title" style="margin-top: 0">{{ lang.mbg_base_info }}</div>
+      <t-form-item :label="lang.mbg_name" required>
+        <t-input v-model="form.name" :placeholder="lang.mbg_name_placeholder" :maxlength="100"></t-input>
+      </t-form-item>
+      <t-form-item :label="lang.mbg_description">
+        <t-textarea v-model="form.description" :placeholder="lang.mbg_description_placeholder" :autosize="{ minRows: 2, maxRows: 4 }" :maxlength="500"></t-textarea>
+      </t-form-item>
+      <t-form-item :label="lang.mbg_theme">
+        <t-radio-group v-model="form.theme_default">
+          <t-radio value="classic">{{ lang.mbg_theme_classic }}</t-radio>
+          <t-radio value="showcase">{{ lang.mbg_theme_showcase }}</t-radio>
+        </t-radio-group>
+      </t-form-item>
+      <t-form-item :label="lang.mbg_start_time">
+        <t-input v-model="form.start_time" :placeholder="lang.mbg_time_placeholder" style="width: 220px" :maxlength="19"></t-input>
+      </t-form-item>
+      <t-form-item :label="lang.mbg_end_time">
+        <t-input v-model="form.end_time" :placeholder="lang.mbg_time_placeholder" style="width: 220px" :maxlength="19"></t-input>
+        <div class="mbg-field-tip">{{ lang.mbg_time_tip }}</div>
+      </t-form-item>
+      <t-form-item :label="lang.mbg_copies">
+        <t-input-number v-model="form.copies" theme="normal" :min="1" :max="100" :decimal-places="0" style="width: 160px"></t-input-number>
+        <div class="mbg-field-tip">{{ lang.mbg_copies_tip }}</div>
+      </t-form-item>
+      <t-form-item :label="lang.mbg_sort_order">
+        <t-input v-model.number="form.sort_order" type="number" style="width: 160px"></t-input>
+        <div class="mbg-field-tip">{{ lang.mbg_sort_tip }}</div>
+      </t-form-item>
+      <t-form-item :label="lang.mbg_status">
+        <t-switch v-model="form.status" :custom-value="[1, 0]"></t-switch>
+        <div class="mbg-field-tip">{{ lang.mbg_status_tip }}</div>
+      </t-form-item>
+
+      <template v-for="item in productSides">
+        <div class="mbg-section-title" :key="item.key + '_title'">{{ item.sectionTitle }}</div>
+        <t-form-item :key="item.key + '_item'" :label="item.productLabel" required>
+          <div class="mbg-config-box">
+            <div class="mbg-config-row">
+              <t-select v-model="item.side.product_id" :placeholder="lang.mbg_select_product" filterable style="width: 320px" @change="onProductChange(item)">
+                <t-option v-for="product in meta.products" :key="product.id" :value="product.id" :label="product.name"></t-option>
+              </t-select>
+              <t-button theme="primary" variant="outline" size="small" @click="openIframe(item.key)" :disabled="!item.side.product_id">
+                {{ item.side.config_options ? lang.mbg_refetch_config : lang.mbg_fetch_config }}
+              </t-button>
+            </div>
+            <div class="mbg-config-row" v-if="item.side.config_options">
+              <span class="mbg-config-label">{{ lang.mbg_billing_cycle }}</span>
+              <t-tag theme="primary" variant="light">{{ item.side.cycle_name || item.side.billing_cycle || '-' }}</t-tag>
+              <span class="mbg-config-label">{{ lang.mbg_price }}</span>
+              <t-tag theme="success" variant="light">￥{{ item.side.price_snapshot }}</t-tag>
+            </div>
+            <div class="mbg-config-row" v-if="item.side.config_options">
+              <span class="mbg-config-label">{{ lang.mbg_config_summary }}</span>
+              <span class="mbg-config-summary">{{ item.side.config_summary || '-' }}</span>
+            </div>
+            <div class="mbg-muted" v-else>{{ lang.mbg_config_not_fetched }}</div>
+            <div class="mbg-field-tip">{{ lang.mbg_config_tip }}</div>
+          </div>
+        </t-form-item>
+      </template>
+
+      <div class="mbg-section-title">{{ lang.mbg_qual_section }}</div>
+      <t-form-item label="">
+        <div class="mbg-field-tip">{{ lang.mbg_qual_tip }}</div>
+      </t-form-item>
+      <t-form-item :label="lang.mbg_require_certification">
+        <t-switch v-model="form.require_certification" :custom-value="[1, 0]"></t-switch>
+      </t-form-item>
+      <t-form-item :label="lang.mbg_client_type">
+        <t-radio-group v-model="form.client_type">
+          <t-radio value="all">{{ lang.mbg_client_type_all }}</t-radio>
+          <t-radio value="new">{{ lang.mbg_client_type_new }}</t-radio>
+          <t-radio value="old">{{ lang.mbg_client_type_old }}</t-radio>
+        </t-radio-group>
+      </t-form-item>
+      <t-form-item :label="lang.mbg_client_level_mode">
+        <t-radio-group v-model="form.client_level_mode">
+          <t-radio value="all">{{ lang.mbg_level_mode_all }}</t-radio>
+          <t-radio value="include">{{ lang.mbg_level_mode_include }}</t-radio>
+          <t-radio value="exclude">{{ lang.mbg_level_mode_exclude }}</t-radio>
+        </t-radio-group>
+      </t-form-item>
+      <t-form-item :label="lang.mbg_client_level_ids" v-if="form.client_level_mode !== 'all'">
+        <t-select v-model="form.client_level_ids" multiple filterable clearable :placeholder="lang.mbg_level_ids_placeholder" style="width: 100%">
+          <t-option v-for="level in meta.levels" :key="level.id" :value="level.id" :label="level.name"></t-option>
+        </t-select>
+      </t-form-item>
+      <t-form-item :label="lang.mbg_limit_per_client">
+        <t-input-number v-model="form.limit_per_client" theme="normal" :min="0" :decimal-places="0" style="width: 160px"></t-input-number>
+        <div class="mbg-field-tip">{{ lang.mbg_limit_tip }}</div>
+      </t-form-item>
+
+      <div class="mbg-section-title">{{ lang.mbg_agreement_section }}</div>
+      <t-form-item :label="lang.mbg_agreement_required">
+        <t-switch v-model="form.agreement_required" :custom-value="[1, 0]"></t-switch>
+        <div class="mbg-field-tip">{{ lang.mbg_agreement_tip }}</div>
+      </t-form-item>
+      <template v-if="form.agreement_required === 1">
+        <t-form-item :label="lang.mbg_agreement_title">
+          <t-input v-model="form.agreement_title" :placeholder="lang.mbg_agreement_title_placeholder" :maxlength="100"></t-input>
+        </t-form-item>
+        <t-form-item :label="lang.mbg_agreement_content">
+          <t-textarea v-model="form.agreement_content" :placeholder="lang.mbg_agreement_content_placeholder" :autosize="{ minRows: 4, maxRows: 10 }"></t-textarea>
+        </t-form-item>
+      </template>
+    </t-form>
+
+    <div class="mbg-dialog-footer">
+      <span></span>
+      <div>
+        <t-button theme="default" @click="closeForm">{{ lang.mbg_cancel }}</t-button>
+        <t-button theme="primary" @click="submitForm" :loading="saving">{{ lang.mbg_save }}</t-button>
+      </div>
+    </div>
+  </t-dialog>
+
+  <t-dialog
+    :visible.sync="iframeVisible"
+    :header="iframeHeader"
+    :footer="false"
+    :on-close="closeIframe"
+    :destroy-on-close="true"
+    width="1100">
+    <div class="mbg-iframe-tip">{{ lang.mbg_iframe_tip }}</div>
+    <div class="mbg-iframe-wrap">
+      <iframe v-if="iframeUrl" class="mbg-iframe" :src="iframeUrl" @load="onIframeLoad"></iframe>
+      <div class="mbg-iframe-mask" v-if="!iframeLoaded">{{ lang.mbg_iframe_loading }}</div>
+    </div>
+  </t-dialog>
+
+  <t-dialog :visible.sync="copyVisible" :header="lang.mbg_copy_confirm" :footer="false" :on-close="closeCopy" width="420">
+    <p style="margin: 0 0 6px; font-size: 14px">{{ copyTarget ? copyTarget.name : '' }}</p>
+    <p class="mbg-field-tip" style="margin: 0">{{ lang.mbg_copy_confirm_tip }}</p>
+    <div class="mbg-dialog-footer">
+      <span></span>
+      <div>
+        <t-button theme="default" @click="closeCopy">{{ lang.mbg_cancel }}</t-button>
+        <t-button theme="primary" @click="doCopy" :loading="copying">{{ lang.mbg_copy }}</t-button>
+      </div>
+    </div>
+  </t-dialog>
+
+  <t-dialog :visible.sync="deleteVisible" :header="lang.mbg_delete_confirm" :footer="false" :on-close="closeDelete" width="420">
+    <p style="margin: 0 0 6px; font-size: 14px">{{ deleteTarget ? deleteTarget.name : '' }}</p>
+    <p class="mbg-field-tip" style="margin: 0">{{ lang.mbg_delete_confirm_tip }}</p>
+    <div class="mbg-dialog-footer">
+      <span></span>
+      <div>
+        <t-button theme="default" @click="closeDelete">{{ lang.mbg_cancel }}</t-button>
+        <t-button theme="danger" @click="doDelete" :loading="deleting">{{ lang.mbg_delete }}</t-button>
+      </div>
+    </div>
+  </t-dialog>
+</div>
+
+<script src="/plugins/addon/mianyu_buy_gift/template/admin/js/lang.js"></script>
+<script src="/plugins/addon/mianyu_buy_gift/template/admin/assets/common.js"></script>
+<script src="/plugins/addon/mianyu_buy_gift/template/admin/assets/activity.js"></script>

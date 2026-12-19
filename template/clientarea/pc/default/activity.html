@@ -1,0 +1,199 @@
+<!-- 页面独有样式 -->
+<link rel="stylesheet" href="/plugins/addon/mianyu_buy_gift/template/clientarea/pc/default/css/mbg_clientarea.css?v=1.0.0">
+</head>
+
+<body>
+  <!-- mounted之前显示 -->
+  <div id="mainLoading">
+    <div class="ddr ddr1"></div>
+    <div class="ddr ddr2"></div>
+    <div class="ddr ddr3"></div>
+    <div class="ddr ddr4"></div>
+    <div class="ddr ddr5"></div>
+  </div>
+
+  <div class="template mbg-clientarea" data-page="activity">
+    <el-container>
+      <aside-menu></aside-menu>
+      <el-container>
+        <top-menu></top-menu>
+        <el-main>
+          <div class="main-card mbg-main">
+            <!-- 页头 -->
+            <div class="mbg-head">
+              <div class="mbg-head-titles">
+                <h1 class="mbg-page-title">买赠活动</h1>
+                <p class="mbg-page-sub">购买指定商品并完成支付，赠品自动 0 元开通；主商品每次有效续费，赠品自动续送一周期。</p>
+              </div>
+              <div class="mbg-head-actions">
+                <el-button size="small" icon="el-icon-present" @click="goGifts">我的赠品</el-button>
+              </div>
+            </div>
+
+            <!-- 待支付提示条（全局唯一待支付主单） -->
+            <div class="mbg-pending-bar" v-if="pendingOrder" :class="{'highlight': pendingHighlight}">
+              <div class="mbg-pending-main">
+                <span class="mbg-pending-tag">待支付</span>
+                <div class="mbg-pending-text">
+                  <div class="mbg-pending-title">{{ pendingOrder.activity_name || '买赠订单' }} · 订单 #{{ pendingOrder.order_id }}</div>
+                  <div class="mbg-pending-desc">
+                    购买「{{ pendingOrder.main_product }}」赠「{{ pendingOrder.gift_product }}」×{{ pendingOrder.copies }}，应付
+                    <b>{{ currencyPrefix }}{{ formatMoney(pendingOrder.amount) }}</b><template v-if="hasCountdown">，剩余支付时间
+                    <span class="mbg-pending-remain">{{ formatRemain(pendingRemain) }}</span></template>
+                  </div>
+                </div>
+              </div>
+              <div class="mbg-pending-actions">
+                <el-button type="primary" size="small" @click="continuePay">继续支付</el-button>
+                <el-button size="small" @click="cancelPending">取消订单</el-button>
+              </div>
+            </div>
+
+            <!-- 加载态 -->
+            <div class="mbg-state" v-if="loading">
+              <i class="el-icon-loading"></i>
+              <p>正在加载买赠活动...</p>
+            </div>
+
+            <!-- 错误态 -->
+            <div class="mbg-state" v-else-if="loadError">
+              <i class="el-icon-warning-outline"></i>
+              <p>{{ loadError }}</p>
+              <el-button type="primary" size="small" @click="loadAll(false)">重新加载</el-button>
+            </div>
+
+            <!-- 空状态 -->
+            <div class="mbg-state" v-else-if="!activities.length">
+              <i class="el-icon-goods"></i>
+              <p>暂无进行中的买赠活动，去看看已获得的赠品吧。</p>
+              <el-button type="primary" size="small" @click="goGifts">查看我的赠品</el-button>
+            </div>
+
+            <!-- 活动内容 -->
+            <template v-else>
+              <!-- 活动切换 -->
+              <div class="mbg-activity-tabs" v-if="activities.length > 1">
+                <button type="button" class="mbg-activity-tab" v-for="item in activities" :key="item.id"
+                  :class="{'active': current && current.id === item.id}" @click="selectActivity(item.id, true)">
+                  <span>{{ item.name }}</span>
+                  <span class="mbg-activity-tab-flag" v-if="item.joined">已参与</span>
+                  <span class="mbg-activity-tab-dot" v-if="item.pending_order"></span>
+                </button>
+              </div>
+
+              <div class="mbg-panel" v-if="current" :class="'theme-' + theme">
+                <!-- 主题一：经典横排 -->
+                <div class="mbg-classic-flow" v-if="theme === 'classic'">
+                  <div class="mbg-prod mbg-prod-main">
+                    <div class="mbg-prod-role">购买商品</div>
+                    <div class="mbg-prod-name">{{ current.main.product_name }}</div>
+                    <div class="mbg-prod-meta" v-if="current.main.cycle_name">周期：{{ current.main.cycle_name }}</div>
+                    <div class="mbg-prod-config" v-if="current.main.config_summary">{{ current.main.config_summary }}</div>
+                    <div class="mbg-prod-price"><em>{{ currencyPrefix }}</em>{{ formatMoney(current.main.price_snapshot) }}</div>
+                  </div>
+                  <div class="mbg-classic-plus">+</div>
+                  <div class="mbg-prod mbg-prod-gift">
+                    <span class="mbg-gift-copies">赠 × {{ current.copies }}</span>
+                    <div class="mbg-prod-role">赠送商品</div>
+                    <div class="mbg-prod-name">{{ current.gift.product_name }}</div>
+                    <div class="mbg-prod-meta" v-if="current.gift.cycle_name">周期：{{ current.gift.cycle_name }}</div>
+                    <div class="mbg-prod-config" v-if="current.gift.config_summary">{{ current.gift.config_summary }}</div>
+                    <div class="mbg-prod-free">0 元开通</div>
+                  </div>
+                </div>
+
+                <!-- 主题二：套餐橱窗 -->
+                <div class="mbg-showcase" v-else>
+                  <div class="mbg-showcase-card">
+                    <div class="mbg-showcase-gift">
+                      <span class="mbg-showcase-badge">赠 × {{ current.copies }}</span>
+                      <div class="mbg-showcase-kicker">买赠好礼</div>
+                      <div class="mbg-showcase-gift-name">{{ current.gift.product_name }}</div>
+                      <div class="mbg-showcase-gift-meta" v-if="current.gift.cycle_name">赠送周期：{{ current.gift.cycle_name }}</div>
+                      <div class="mbg-showcase-gift-config" v-if="current.gift.config_summary">{{ current.gift.config_summary }}</div>
+                      <div class="mbg-showcase-gift-tip">主商品支付后 0 元自动开通，续费自动续送</div>
+                    </div>
+                    <div class="mbg-showcase-main">
+                      <div class="mbg-showcase-main-role">购买商品</div>
+                      <div class="mbg-showcase-main-name">{{ current.main.product_name }}</div>
+                      <div class="mbg-showcase-main-meta" v-if="current.main.cycle_name">周期：{{ current.main.cycle_name }}</div>
+                      <div class="mbg-showcase-main-config" v-if="current.main.config_summary">{{ current.main.config_summary }}</div>
+                      <div class="mbg-showcase-main-price"><em>{{ currencyPrefix }}</em>{{ formatMoney(current.main.price_snapshot) }}</div>
+                    </div>
+                  </div>
+                  <p class="mbg-showcase-desc" v-if="current.description">{{ current.description }}</p>
+                </div>
+
+                <div class="mbg-panel-foot">
+                  <!-- 活动信息 -->
+                  <div class="mbg-info-grid">
+                    <div class="mbg-info-row">
+                      <div class="mbg-info-label">活动时间</div>
+                      <div class="mbg-info-value">{{ timeRangeText }}</div>
+                    </div>
+                    <div class="mbg-info-row">
+                      <div class="mbg-info-label">准入条件</div>
+                      <div class="mbg-info-value">
+                        <div class="mbg-tags">
+                          <span class="mbg-tag" v-for="(tag, idx) in qualificationTags" :key="idx">{{ tag }}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="mbg-info-row" v-if="theme === 'classic' && current.description">
+                      <div class="mbg-info-label">活动说明</div>
+                      <div class="mbg-info-value mbg-desc">{{ current.description }}</div>
+                    </div>
+                  </div>
+
+                  <!-- 服务协议勾选 -->
+                  <div class="mbg-agree" v-if="agreement.required">
+                    <el-checkbox v-model="agreed">我已阅读并同意</el-checkbox>
+                    <a class="mbg-agree-link" @click="agreementVisible = true">《{{ agreement.title || '服务协议' }}》</a>
+                  </div>
+
+                  <!-- 价格与参与按钮 -->
+                  <div class="mbg-cta">
+                    <div class="mbg-cta-price">
+                      <span class="mbg-cta-price-label">活动价</span>
+                      <span class="mbg-cta-price-num">{{ currencyPrefix }}{{ formatMoney(current.main.price_snapshot) }}</span>
+                      <span class="mbg-cta-price-cycle" v-if="current.main.cycle_name">/ {{ current.main.cycle_name }}</span>
+                      <span class="mbg-cta-price-gift">赠 {{ current.gift.product_name }} × {{ current.copies }}</span>
+                    </div>
+                    <div class="mbg-cta-action">
+                      <el-button type="primary" class="mbg-join-btn" :disabled="(!canJoin && !isNotLogin) || submitting"
+                        :loading="submitting" @click="handleJoin">{{ joinButtonText }}</el-button>
+                      <div class="mbg-cta-reason" v-if="!canJoin">
+                        <span>{{ current.reason || '当前暂不可参与该活动' }}</span>
+                        <a class="mbg-reason-link" v-if="isNotLogin" @click="goLogin">去登录</a>
+                        <a class="mbg-reason-link" v-else-if="pendingHighlight" @click="continuePay">去支付</a>
+                        <a class="mbg-reason-link" v-else-if="current.joined" @click="goGifts">查看我的赠品</a>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </template>
+
+            <!-- 协议弹窗 -->
+            <el-dialog title="服务协议" :visible.sync="agreementVisible" width="560px" append-to-body custom-class="mbg-agreement-dialog">
+              <div class="mbg-agreement-meta">
+                <span>协议名称：{{ agreement.title || '服务协议' }}</span>
+                <span v-if="agreement.version">版本：{{ agreement.version }}</span>
+                <span v-if="agreement.hash">校验哈希：{{ agreement.hash }}</span>
+              </div>
+              <div class="mbg-agreement-content">{{ agreement.content || '暂无协议内容' }}</div>
+              <div slot="footer" class="mbg-dialog-footer">
+                <el-button @click="agreementVisible = false">关闭</el-button>
+                <el-button type="primary" @click="agreeAndClose">我已阅读并同意</el-button>
+              </div>
+            </el-dialog>
+
+            <!-- 支付弹窗 -->
+            <mbg-pay-dialog ref="payDialog" :currency-prefix="currencyPrefix" @paid="onPaid" @cancelled="onOrderCancelled"></mbg-pay-dialog>
+          </div>
+        </el-main>
+      </el-container>
+    </el-container>
+  </div>
+
+  <script src="/plugins/addon/mianyu_buy_gift/template/clientarea/pc/default/js/mbg_clientarea.js?v=1.0.0"></script>

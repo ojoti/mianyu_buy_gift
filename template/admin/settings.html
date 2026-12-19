@@ -1,0 +1,58 @@
+<link rel="stylesheet" href="/plugins/addon/mianyu_buy_gift/template/admin/assets/common.css" />
+
+<div id="content" class="mbg-page mbg-settings" v-cloak>
+  <t-card :bordered="false">
+    <div class="mbg-head">
+      <div>
+        <div class="mbg-title">{{ lang.mbg_settings_title }}</div>
+        <div class="mbg-tip">{{ lang.mbg_settings_tip }}</div>
+      </div>
+      <div class="mbg-head-actions">
+        <t-button theme="default" variant="outline" @click="getSettings" :loading="loading">{{ lang.mbg_refresh }}</t-button>
+        <t-button theme="primary" @click="saveSettings" :loading="saving">{{ lang.mbg_settings_save }}</t-button>
+      </div>
+    </div>
+
+    <div v-if="loading && !fields.length" class="mbg-empty">{{ lang.mbg_loading }}</div>
+    <div v-else>
+      <div class="mbg-settings-item" v-for="field in fields" :key="field.name">
+        <div class="mbg-settings-label">{{ field.title }}</div>
+        <t-radio-group v-if="field.type === 'radio'" v-model="field.value">
+          <t-radio v-for="option in field.options" :key="option.value" :value="option.value">{{ option.label }}</t-radio>
+        </t-radio-group>
+        <t-input v-else v-model="field.value" style="width: 200px" :maxlength="100"></t-input>
+        <div class="mbg-field-tip" v-if="field.tip" style="margin-top: 6px">{{ field.tip }}</div>
+      </div>
+      <div class="mbg-dialog-footer">
+        <span></span>
+        <div>
+          <t-button theme="primary" @click="saveSettings" :loading="saving">{{ lang.mbg_settings_save }}</t-button>
+        </div>
+      </div>
+    </div>
+  </t-card>
+
+  <t-card :bordered="false" style="margin-top: 16px">
+    <div class="mbg-head">
+      <div>
+        <div class="mbg-title">{{ lang.mbg_reconcile_title }}</div>
+        <div class="mbg-tip">{{ lang.mbg_reconcile_tip }}</div>
+      </div>
+      <div class="mbg-head-actions">
+        <t-button theme="primary" variant="outline" @click="runReconcile" :loading="reconciling">
+          {{ reconciling ? lang.mbg_reconcile_running : lang.mbg_reconcile_btn }}
+        </t-button>
+      </div>
+    </div>
+    <div class="mbg-reconcile-result" v-if="reconcileResult">
+      <div class="mbg-stat" v-for="item in resultList" :key="item.key">
+        <div class="mbg-stat-num">{{ item.value }}</div>
+        <div class="mbg-stat-label">{{ item.label }}</div>
+      </div>
+    </div>
+  </t-card>
+</div>
+
+<script src="/plugins/addon/mianyu_buy_gift/template/admin/js/lang.js"></script>
+<script src="/plugins/addon/mianyu_buy_gift/template/admin/assets/common.js"></script>
+<script src="/plugins/addon/mianyu_buy_gift/template/admin/assets/settings.js"></script>

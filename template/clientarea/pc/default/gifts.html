@@ -1,0 +1,194 @@
+<!-- 页面独有样式 -->
+<link rel="stylesheet" href="/plugins/addon/mianyu_buy_gift/template/clientarea/pc/default/css/mbg_clientarea.css?v=1.0.0">
+</head>
+
+<body>
+  <!-- mounted之前显示 -->
+  <div id="mainLoading">
+    <div class="ddr ddr1"></div>
+    <div class="ddr ddr2"></div>
+    <div class="ddr ddr3"></div>
+    <div class="ddr ddr4"></div>
+    <div class="ddr ddr5"></div>
+  </div>
+
+  <div class="template mbg-clientarea" data-page="gifts">
+    <el-container>
+      <aside-menu></aside-menu>
+      <el-container>
+        <top-menu></top-menu>
+        <el-main>
+          <div class="main-card mbg-main">
+            <!-- 页头 -->
+            <div class="mbg-head">
+              <div class="mbg-head-titles">
+                <h1 class="mbg-page-title">我的赠品</h1>
+                <p class="mbg-page-sub">查看买赠订单、赠品主机与 IP 明细；待支付订单可在此继续支付或取消。</p>
+              </div>
+              <div class="mbg-head-actions">
+                <el-button size="small" type="primary" icon="el-icon-present" @click="goActivity">前往买赠活动</el-button>
+              </div>
+            </div>
+
+            <!-- 规则说明条 -->
+            <div class="mbg-rule-bar">
+              <i class="el-icon-info"></i>
+              <p>
+                <b>续费续送：</b>主商品每次有效续费后，系统会为每个已开通的赠品自动续送一个原协议周期，通过 0 元订单优惠明细完成，不扣余额、不产生流水；
+                赠品单独续费按原价支付，不享受续送。活动结束或插件暂停新单后，已生效的续送承诺仍会继续履行。
+              </p>
+            </div>
+
+            <!-- 加载态 -->
+            <div class="mbg-state" v-if="loading">
+              <i class="el-icon-loading"></i>
+              <p>正在加载赠品记录...</p>
+            </div>
+
+            <!-- 错误态 -->
+            <div class="mbg-state" v-else-if="loadError">
+              <i class="el-icon-warning-outline"></i>
+              <p>{{ loadError }}</p>
+              <el-button type="primary" size="small" @click="loadData(false)">重新加载</el-button>
+            </div>
+
+            <template v-else>
+              <!-- 唯一待支付主单 -->
+              <div class="mbg-pending-card" v-if="pendingOrder">
+                <div class="mbg-pending-card-head">
+                  <span class="mbg-pending-tag">待支付</span>
+                  <span class="mbg-pending-card-title">{{ pendingOrder.activity_name || '买赠订单' }} · 订单 #{{ pendingOrder.order_id }}</span>
+                  <span class="mbg-pending-remain" v-if="hasCountdown">剩余支付时间 {{ formatRemain(pendingRemain) }}</span>
+                </div>
+                <div class="mbg-pending-card-body">
+                  <div class="mbg-pending-cell">
+                    <span class="mbg-cell-label">主商品</span>
+                    <span class="mbg-cell-value">{{ pendingOrder.main_product }}</span>
+                  </div>
+                  <div class="mbg-pending-cell">
+                    <span class="mbg-cell-label">赠品</span>
+                    <span class="mbg-cell-value">{{ pendingOrder.gift_product }} × {{ pendingOrder.copies }}</span>
+                  </div>
+                  <div class="mbg-pending-cell">
+                    <span class="mbg-cell-label">应付金额</span>
+                    <span class="mbg-cell-value mbg-price">{{ currencyPrefix }}{{ formatMoney(pendingOrder.amount) }}</span>
+                  </div>
+                </div>
+                <div class="mbg-pending-card-foot">
+                  <el-button size="small" @click="cancelPending">取消订单</el-button>
+                  <el-button size="small" type="primary" @click="continuePay">继续支付</el-button>
+                </div>
+              </div>
+
+              <!-- 空状态 -->
+              <div class="mbg-state" v-if="isEmpty">
+                <i class="el-icon-present"></i>
+                <p>暂无赠品记录，参与买赠活动即可获得赠品。</p>
+                <el-button type="primary" size="small" @click="goActivity">去参与买赠活动</el-button>
+              </div>
+
+              <!-- 买赠关系列表 -->
+              <div class="mbg-rel-list" v-if="relations.length">
+                <div class="mbg-rel-card" v-for="relation in relations" :key="relation.id">
+                  <div class="mbg-rel-head">
+                    <div class="mbg-rel-head-left">
+                      <span class="mbg-rel-activity">{{ relation.activity_name || '买赠活动' }}</span>
+                      <span class="mbg-tag-rel" :class="relTagClass(relation.status)">{{ relation.status_text }}</span>
+                      <span class="mbg-rel-id">关系 #{{ relation.id }}</span>
+                    </div>
+                    <div class="mbg-rel-head-right">创建于 {{ formatTime(relation.create_time) }}</div>
+                  </div>
+
+                  <div class="mbg-rel-summary">
+                    <div class="mbg-rel-sum-item">
+                      <span class="mbg-cell-label">主商品</span>
+                      <span class="mbg-cell-value">{{ relation.main_product_name }}</span>
+                    </div>
+                    <div class="mbg-rel-sum-item">
+                      <span class="mbg-cell-label">主订单</span>
+                      <span class="mbg-cell-value">#{{ relation.main_order_id }}</span>
+                    </div>
+                    <div class="mbg-rel-sum-item">
+                      <span class="mbg-cell-label">赠品</span>
+                      <span class="mbg-cell-value">{{ relation.gift_product_name }} × {{ relation.copies }}</span>
+                    </div>
+                  </div>
+
+                  <div class="mbg-rel-stop" v-if="relation.status === 'stopped'">
+                    <i class="el-icon-warning-outline"></i>
+                    <span>
+                      已停止履约<template v-if="relation.stop_reason">：{{ relation.stop_reason }}</template>
+                      <template v-if="relation.stop_time">（停止时间：{{ formatTime(relation.stop_time) }}）</template>
+                    </span>
+                  </div>
+
+                  <!-- 交付记录 -->
+                  <div class="mbg-dlv-list" v-if="relation.deliveries && relation.deliveries.length">
+                    <div class="mbg-dlv-card" v-for="delivery in relation.deliveries" :key="delivery.id">
+                      <div class="mbg-dlv-head">
+                        <div class="mbg-dlv-head-left">
+                          <span class="mbg-dlv-type" :class="{'renew': delivery.type === 'renew'}">{{ delivery.type_text }}</span>
+                          <span class="mbg-tag-rel" :class="dlvTagClass(delivery.status)">{{ delivery.status_text }}</span>
+                          <span class="mbg-dlv-copies">赠品 × {{ delivery.copies }}</span>
+                        </div>
+                        <div class="mbg-dlv-time">
+                          发起时间 {{ formatTime(delivery.create_time) }} · 完成时间 {{ delivery.finish_time ? formatTime(delivery.finish_time) : '—' }}
+                        </div>
+                      </div>
+
+                      <div class="mbg-dlv-error" v-if="delivery.status === 'failed' || delivery.status === 'pending_verify'">
+                        <span>{{ delivery.last_error || (delivery.status === 'pending_verify' ? '赠品开通结果待核验，系统将在后台自动重试。' : '赠品开通失败，系统将在后台自动重试。') }}</span>
+                        <span class="mbg-dlv-error-tip">如长时间未到账，请联系客服处理。</span>
+                      </div>
+
+                      <!-- 赠品主机与 IP -->
+                      <div class="mbg-dlv-hosts" v-if="delivery.gift_hosts && delivery.gift_hosts.length">
+                        <div class="mbg-host-card" v-for="host in delivery.gift_hosts" :key="host.id">
+                          <div class="mbg-host-head">
+                            <div class="mbg-host-title">
+                              <span class="mbg-host-product">{{ host.product_name || '赠品主机' }}</span>
+                              <span class="mbg-tag-rel" :class="hostTagClass(host.status)">{{ host.status_text || host.status }}</span>
+                            </div>
+                            <div class="mbg-host-name">{{ host.name }} <span class="mbg-host-id">#{{ host.id }}</span></div>
+                          </div>
+                          <div class="mbg-host-meta">
+                            <div class="mbg-host-meta-item">
+                              <span class="mbg-cell-label">到期时间</span>
+                              <span class="mbg-cell-value">{{ formatDate(host.due_time) }}</span>
+                            </div>
+                            <div class="mbg-host-meta-item" v-if="host.billing_cycle_name">
+                              <span class="mbg-cell-label">计费周期</span>
+                              <span class="mbg-cell-value">{{ host.billing_cycle_name }}</span>
+                            </div>
+                          </div>
+                          <div class="mbg-host-ips" v-if="host.ip_list && host.ip_list.length">
+                            <div class="mbg-ip-row" v-for="(ip, ipIdx) in host.ip_list" :key="ipIdx">
+                              <span class="mbg-ip-label">IP</span>
+                              <span class="mbg-ip-value">{{ ip }}</span>
+                              <button type="button" class="mbg-ip-copy" @click="copyIp(ip)">
+                                <i class="el-icon-document-copy"></i>复制
+                              </button>
+                            </div>
+                          </div>
+                          <span class="mbg-host-noip" v-else>暂无 IP 信息</span>
+                        </div>
+                      </div>
+                      <div class="mbg-dlv-pending-tip" v-else-if="delivery.status === 'waiting' || delivery.status === 'processing'">
+                        赠品主机正在开通中，请稍后刷新查看。
+                      </div>
+                    </div>
+                  </div>
+                  <div class="mbg-dlv-empty" v-else>暂未生成赠品交付记录。</div>
+                </div>
+              </div>
+            </template>
+
+            <!-- 支付弹窗 -->
+            <mbg-pay-dialog ref="payDialog" :currency-prefix="currencyPrefix" @paid="onPaid" @cancelled="onOrderCancelled"></mbg-pay-dialog>
+          </div>
+        </el-main>
+      </el-container>
+    </el-container>
+  </div>
+
+  <script src="/plugins/addon/mianyu_buy_gift/template/clientarea/pc/default/js/mbg_clientarea.js?v=1.0.0"></script>

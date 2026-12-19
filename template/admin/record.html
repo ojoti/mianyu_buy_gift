@@ -1,0 +1,237 @@
+<link rel="stylesheet" href="/plugins/addon/mianyu_buy_gift/template/admin/assets/common.css" />
+
+<div id="content" class="mbg-page mbg-record" v-cloak>
+  <t-card :bordered="false">
+    <div class="mbg-head">
+      <div>
+        <div class="mbg-title">{{ lang.mbg_record_title }}</div>
+        <div class="mbg-tip">{{ lang.mbg_record_tip }}</div>
+      </div>
+      <div class="mbg-head-actions">
+        <t-button theme="primary" variant="outline" @click="openRecover">{{ lang.mbg_recover_title }}</t-button>
+        <t-button theme="default" variant="outline" @click="getList" :loading="loading">{{ lang.mbg_refresh }}</t-button>
+      </div>
+    </div>
+
+    <div class="mbg-toolbar">
+      <t-input v-model="params.keywords" :placeholder="lang.mbg_record_keywords_placeholder" style="width: 230px" clearable @enter="search"></t-input>
+      <t-select v-model="params.relation_status" style="width: 130px">
+        <t-option value="" :label="lang.mbg_relation_status"></t-option>
+        <t-option value="pending" :label="lang.mbg_relation_status_pending"></t-option>
+        <t-option value="fulfilling" :label="lang.mbg_relation_status_fulfilling"></t-option>
+        <t-option value="stopped" :label="lang.mbg_relation_status_stopped"></t-option>
+        <t-option value="cancelled" :label="lang.mbg_relation_status_cancelled"></t-option>
+      </t-select>
+      <t-select v-model="params.delivery_status" style="width: 130px">
+        <t-option value="" :label="lang.mbg_delivery_status"></t-option>
+        <t-option value="waiting" :label="lang.mbg_delivery_status_waiting"></t-option>
+        <t-option value="processing" :label="lang.mbg_delivery_status_processing"></t-option>
+        <t-option value="success" :label="lang.mbg_delivery_status_success"></t-option>
+        <t-option value="failed" :label="lang.mbg_delivery_status_failed"></t-option>
+        <t-option value="pending_verify" :label="lang.mbg_delivery_status_pending_verify"></t-option>
+        <t-option value="cancelled" :label="lang.mbg_delivery_status_cancelled"></t-option>
+      </t-select>
+      <t-select v-model="params.type" style="width: 130px">
+        <t-option value="" :label="lang.mbg_delivery_type"></t-option>
+        <t-option value="first" :label="lang.mbg_delivery_type_first"></t-option>
+        <t-option value="renew" :label="lang.mbg_delivery_type_renew"></t-option>
+      </t-select>
+      <t-select v-model="params.activity_id" style="width: 170px">
+        <t-option value="" :label="lang.mbg_col_activity"></t-option>
+        <t-option v-for="activity in activities" :key="activity.id" :value="String(activity.id)" :label="activity.name"></t-option>
+      </t-select>
+      <t-button theme="primary" @click="search">{{ lang.mbg_search }}</t-button>
+      <t-button theme="default" variant="outline" @click="resetSearch">{{ lang.mbg_reset }}</t-button>
+    </div>
+
+    <t-table row-key="id" :data="list" :columns="columns" :loading="loading" hover>
+      <template #relation="slotProps">
+        <div><strong>#{{ slotProps.row.id }}</strong></div>
+        <div class="mbg-muted">{{ lang.mbg_recover_order_id }}: {{ slotProps.row.main_order_id }}</div>
+      </template>
+      <template #client="slotProps">
+        <span
+          v-if="slotProps.row.client"
+          class="mbg-client-link"
+          @mouseenter="showClientCard(slotProps.row.client_id, $event)"
+          @mouseleave="hideClientCard">{{ slotProps.row.client.username }}</span>
+        <span v-else>#{{ slotProps.row.client_id }}</span>
+        <div class="mbg-muted" v-if="slotProps.row.client">{{ slotProps.row.client.email }}</div>
+      </template>
+      <template #activity="slotProps">
+        <div>{{ slotProps.row.activity_name }}</div>
+        <div class="mbg-muted">{{ slotProps.row.main_product_name }} → {{ slotProps.row.gift_product_name }} ×{{ slotProps.row.copies }}</div>
+      </template>
+      <template #main_host="slotProps">
+        <div v-if="slotProps.row.main_host">
+          <div>
+            {{ slotProps.row.main_host.name }}
+            <t-tag v-if="slotProps.row.main_host.is_delete === 1" theme="danger" variant="light">{{ lang.mbg_host_deleted }}</t-tag>
+          </div>
+          <div class="mbg-muted">{{ slotProps.row.main_host.product_name }} · {{ slotProps.row.main_host.billing_cycle_name }}</div>
+          <div class="mbg-muted">{{ slotProps.row.main_host.ip_list.length ? slotProps.row.main_host.ip_list.join(', ') : '-' }}</div>
+          <div class="mbg-muted">#{{ slotProps.row.main_host.id }}</div>
+        </div>
+        <span v-else class="mbg-muted">#{{ slotProps.row.main_host_id }}</span>
+      </template>
+      <template #deliveries="slotProps">
+        <div v-if="slotProps.row.deliveries && slotProps.row.deliveries.length">
+          <div class="mbg-delivery-item" v-for="d in slotProps.row.deliveries" :key="d.id">
+            <div class="mbg-delivery-head">
+              <t-tag :theme="d.type === 'renew' ? 'primary' : 'success'" variant="light">{{ d.type_text }}</t-tag>
+              <t-tag :theme="deliveryStatusTheme(d.status)" variant="light">{{ d.status_text }}</t-tag>
+              <span class="mbg-muted" style="margin-top: 0">#{{ d.id }}</span>
+            </div>
+            <div class="mbg-delivery-line">
+              {{ lang.mbg_delivery_copies }}: {{ d.copies }}<span v-if="d.billing_cycle"> / {{ lang.mbg_cycle }}: {{ d.billing_cycle }}</span><span v-if="d.attempts > 0"> / {{ lang.mbg_attempts }}: {{ d.attempts }}</span>
+            </div>
+            <div class="mbg-delivery-line" v-if="d.trigger_order_id > 0">{{ lang.mbg_trigger_order }}: #{{ d.trigger_order_id }}</div>
+            <div class="mbg-delivery-line" v-if="d.gift_order_id > 0">{{ lang.mbg_gift_order }}: #{{ d.gift_order_id }}</div>
+            <div class="mbg-delivery-line" v-if="d.gift_hosts && d.gift_hosts.length">
+              {{ lang.mbg_gift_hosts }}:
+              <span class="mbg-host-item" v-for="h in d.gift_hosts" :key="h.id">
+                {{ h.name }}<span v-if="h.is_delete === 1"> ({{ lang.mbg_host_deleted }})</span><span class="mbg-host-ip" v-if="h.ip_list && h.ip_list.length"> [{{ h.ip_list.join(', ') }}]</span>
+              </span>
+            </div>
+            <div class="mbg-delivery-line" v-if="d.finish_time > 0">{{ lang.mbg_finished_at }}: {{ formatDateTime(d.finish_time) }}</div>
+            <div class="mbg-delivery-error" v-if="d.last_error">{{ lang.mbg_last_error }}: {{ d.last_error }}</div>
+            <div class="mbg-delivery-actions">
+              <t-button v-if="canRetry(d)" theme="primary" variant="text" size="small" @click="doRetry(d)" :loading="d._retrying">{{ lang.mbg_btn_retry }}</t-button>
+              <t-button v-if="canVerify(d)" theme="primary" variant="text" size="small" @click="doVerify(d)" :loading="d._verifying">{{ lang.mbg_btn_verify }}</t-button>
+            </div>
+          </div>
+        </div>
+        <span v-else class="mbg-muted">{{ lang.mbg_delivery_empty }}</span>
+      </template>
+      <template #status="slotProps">
+        <t-tag :theme="relationStatusTheme(slotProps.row.status)" variant="light">{{ slotProps.row.status_text }}</t-tag>
+        <div class="mbg-muted" v-if="slotProps.row.stop_reason">{{ lang.mbg_stop_reason }}: {{ slotProps.row.stop_reason }}</div>
+        <div class="mbg-muted" v-if="slotProps.row.stop_time > 0">{{ lang.mbg_stop_time }}: {{ formatDateTime(slotProps.row.stop_time) }}</div>
+        <div style="margin-top: 6px" v-if="slotProps.row.status === 'pending' || slotProps.row.status === 'fulfilling'">
+          <t-button theme="danger" variant="outline" size="small" @click="openStop(slotProps.row)">{{ lang.mbg_btn_stop }}</t-button>
+        </div>
+      </template>
+      <template #time="slotProps">
+        <div>{{ formatDateTime(slotProps.row.create_time) }}</div>
+      </template>
+    </t-table>
+
+    <div v-if="!loading && !list.length" class="mbg-empty">{{ lang.mbg_record_empty }}</div>
+
+    <div v-if="count > 0" style="margin-top: 12px; display: flex; justify-content: flex-end; align-items: center; gap: 12px">
+      <span class="mbg-muted" style="margin-top: 0">{{ lang.mbg_total_prefix }} {{ count }} {{ lang.mbg_total_suffix }}</span>
+      <t-pagination :total="count" :current="params.page" :page-size="params.limit" :show-page-size="false" @change="onPageChange"></t-pagination>
+    </div>
+  </t-card>
+
+  <t-dialog :visible.sync="recoverVisible" :header="lang.mbg_recover_title" :footer="false" :on-close="closeRecover" width="760">
+    <div class="mbg-field-tip" style="margin-bottom: 10px">{{ lang.mbg_recover_tip }}</div>
+    <div class="mbg-toolbar">
+      <t-input v-model="recoverOrderId" :placeholder="lang.mbg_recover_order_placeholder" style="width: 240px" clearable @enter="previewRecover"></t-input>
+      <t-button theme="primary" @click="previewRecover" :loading="previewing">{{ lang.mbg_recover_preview_btn }}</t-button>
+    </div>
+    <div class="mbg-recover-result" v-if="preview">
+      <div class="mbg-section-title" style="margin-top: 0">{{ lang.mbg_recover_preview_title }}</div>
+      <div class="mbg-preview-grid">
+        <div class="mbg-preview-item">
+          <div class="mbg-label">{{ lang.mbg_recover_order_id }}</div>
+          <div class="mbg-value">#{{ preview.order.id }}</div>
+        </div>
+        <div class="mbg-preview-item">
+          <div class="mbg-label">{{ lang.mbg_recover_order_amount }}</div>
+          <div class="mbg-value">￥{{ preview.order.amount }}</div>
+        </div>
+        <div class="mbg-preview-item">
+          <div class="mbg-label">{{ lang.mbg_recover_order_time }}</div>
+          <div class="mbg-value">{{ formatDateTime(preview.order.create_time) }}</div>
+        </div>
+        <div class="mbg-preview-item">
+          <div class="mbg-label">{{ lang.mbg_recover_client }}</div>
+          <div class="mbg-value">{{ preview.client.username }} (#{{ preview.client.id }}) {{ preview.client.email }}</div>
+        </div>
+        <div class="mbg-preview-item">
+          <div class="mbg-label">{{ lang.mbg_recover_host }}</div>
+          <div class="mbg-value">{{ preview.host.name }} (#{{ preview.host.id }}) / {{ preview.host.status }} / {{ formatDateTime(preview.host.due_time) }}</div>
+        </div>
+      </div>
+      <div class="mbg-section-title">{{ lang.mbg_recover_candidates }}</div>
+      <div v-if="preview.candidates && preview.candidates.length">
+        <div
+          class="mbg-candidate"
+          v-for="c in preview.candidates"
+          :key="c.activity_id"
+          :class="{ 'mbg-candidate-active': selectedActivityId === c.activity_id }"
+          @click="selectCandidate(c)">
+          <div class="mbg-candidate-name">
+            {{ c.activity_name }} (#{{ c.activity_id }})
+            <t-tag v-if="c.activity_status !== 1" theme="warning" variant="light">{{ lang.mbg_disabled }}</t-tag>
+          </div>
+          <div class="mbg-candidate-row">
+            <span>{{ lang.mbg_recover_candidate_gift }}: {{ c.gift_name }} ×{{ c.copies }} / {{ c.gift_cycle }}</span>
+          </div>
+          <div class="mbg-candidate-row">
+            <span>{{ lang.mbg_recover_candidate_window }}:</span>
+            <t-tag :theme="c.in_window ? 'success' : 'warning'" variant="light">{{ c.in_window ? lang.mbg_recover_candidate_in_window : lang.mbg_recover_candidate_out_window }}</t-tag>
+            <span>{{ lang.mbg_recover_candidate_qual }}:</span>
+            <t-tag :theme="c.qualification_diff && c.qualification_diff.passed ? 'success' : 'danger'" variant="light">{{ c.qualification_diff && c.qualification_diff.passed ? lang.mbg_recover_candidate_pass : lang.mbg_recover_candidate_fail }}</t-tag>
+            <span v-if="c.qualification_diff && c.qualification_diff.limit_per_client > 0">{{ c.qualification_diff.used }}/{{ c.qualification_diff.limit_per_client }}</span>
+          </div>
+        </div>
+      </div>
+      <div v-else class="mbg-empty">{{ lang.mbg_recover_no_candidates }}</div>
+    </div>
+    <div class="mbg-dialog-footer">
+      <span></span>
+      <div>
+        <t-button theme="default" @click="closeRecover">{{ lang.mbg_cancel }}</t-button>
+        <t-button theme="primary" @click="askRecover" :loading="recovering" :disabled="!preview || !selectedActivityId">{{ lang.mbg_recover_execute_btn }}</t-button>
+      </div>
+    </div>
+  </t-dialog>
+
+  <t-dialog :visible.sync="recoverConfirmVisible" :header="lang.mbg_recover_title" :footer="false" :on-close="closeRecoverConfirm" width="420">
+    <p class="mbg-field-tip" style="margin: 0">{{ lang.mbg_recover_confirm_tip }}</p>
+    <div class="mbg-dialog-footer">
+      <span></span>
+      <div>
+        <t-button theme="default" @click="closeRecoverConfirm">{{ lang.mbg_cancel }}</t-button>
+        <t-button theme="primary" @click="doRecover" :loading="recovering">{{ lang.mbg_recover_execute_btn }}</t-button>
+      </div>
+    </div>
+  </t-dialog>
+
+  <t-dialog :visible.sync="stopVisible" :header="lang.mbg_stop_confirm" :footer="false" :on-close="closeStop" width="420">
+    <p style="margin: 0 0 6px; font-size: 14px">#{{ stopTarget ? stopTarget.id : '' }} {{ stopTarget ? stopTarget.activity_name : '' }}</p>
+    <p class="mbg-field-tip" style="margin: 0">{{ lang.mbg_stop_confirm_tip }}</p>
+    <div class="mbg-dialog-footer">
+      <span></span>
+      <div>
+        <t-button theme="default" @click="closeStop">{{ lang.mbg_cancel }}</t-button>
+        <t-button theme="danger" @click="doStop" :loading="stopping">{{ lang.mbg_btn_stop }}</t-button>
+      </div>
+    </div>
+  </t-dialog>
+
+  <div class="mbg-hover-card" v-if="card.visible" :style="card.style" @mouseenter="cancelHideCard" @mouseleave="hideClientCard">
+    <div class="mbg-hover-card-head">
+      <span>{{ lang.mbg_client_card_title }}</span>
+      <span class="mbg-hover-card-close" @click="closeClientCard">×</span>
+    </div>
+    <div v-if="card.loading" class="mbg-muted">{{ lang.mbg_loading }}</div>
+    <div v-else-if="card.data">
+      <div class="mbg-hover-card-row"><span class="mbg-label">{{ lang.mbg_col_client }}</span><span class="mbg-value">{{ card.data.username }} (#{{ card.data.id }})</span></div>
+      <div class="mbg-hover-card-row"><span class="mbg-label">{{ lang.mbg_client_card_email }}</span><span class="mbg-value">{{ card.data.email || '-' }}</span></div>
+      <div class="mbg-hover-card-row"><span class="mbg-label">{{ lang.mbg_client_card_phone }}</span><span class="mbg-value">{{ card.data.phone || '-' }}</span></div>
+      <div class="mbg-hover-card-row"><span class="mbg-label">{{ lang.mbg_client_card_credit }}</span><span class="mbg-value">{{ card.data.credit }}</span></div>
+      <div class="mbg-hover-card-row"><span class="mbg-label">{{ lang.mbg_client_card_level }}</span><span class="mbg-value">{{ card.data.level_name || lang.mbg_level_none }}</span></div>
+      <div class="mbg-hover-card-row"><span class="mbg-label">{{ lang.mbg_client_card_type }}</span><span class="mbg-value">{{ card.data.client_type === 'new' ? lang.mbg_client_new : lang.mbg_client_old }}</span></div>
+      <div class="mbg-hover-card-row"><span class="mbg-label">{{ lang.mbg_client_card_cert }}</span><span class="mbg-value">{{ card.data.certified ? lang.mbg_certified : lang.mbg_uncertified }}</span></div>
+      <div class="mbg-hover-card-row"><span class="mbg-label">{{ lang.mbg_client_card_relations }}</span><span class="mbg-value">{{ lang.mbg_client_card_total }} {{ card.data.total_relations }} / {{ lang.mbg_client_card_fulfilling }} {{ card.data.fulfilling_relations }}</span></div>
+      <div class="mbg-hover-card-row"><span class="mbg-label">{{ lang.mbg_client_card_registered }}</span><span class="mbg-value">{{ formatDateTime(card.data.create_time) }}</span></div>
+    </div>
+  </div>
+</div>
+
+<script src="/plugins/addon/mianyu_buy_gift/template/admin/js/lang.js"></script>
+<script src="/plugins/addon/mianyu_buy_gift/template/admin/assets/common.js"></script>
+<script src="/plugins/addon/mianyu_buy_gift/template/admin/assets/record.js"></script>
